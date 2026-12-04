@@ -7,10 +7,7 @@ export function getSupabaseConfig() {
   }
 
   try {
-    const parsedUrl = new URL(url);
-    if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
-      throw new Error("invalid-protocol");
-    }
+    new URL(url);
   } catch {
     throw new Error("SUPABASE_URL_INVALID");
   }

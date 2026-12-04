@@ -1,45 +1,60 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useState } from "react";
 import { useSistema, type Rota } from "@/context/SistemaContext";
 import { useRouter } from "next/navigation";
-import { 
-  Plus, 
-  Trash2, 
-  CheckCircle2, 
-  Truck, 
-  Calendar, 
-  User, 
-  Clock, 
-  Package, 
-  ArrowLeft 
+import {
+  Plus,
+  Trash2,
+  CheckCircle2,
+  Truck,
+  Calendar,
+  User,
+  Clock,
+  Package,
+  ArrowLeft,
+  AlertCircle,
+  Loader2,
 } from "lucide-react";
 import Link from "next/link";
 
 export default function NovaRota() {
-  const { produtos, adicionarRota } = useSistema();
+  const { produtos, carregandoDados, adicionarRota } = useSistema();
   const router = useRouter();
 
   const [nomeRota, setNomeRota] = useState("");
   const [entregador, setEntregador] = useState("");
   const [diaSemana, setDiaSemana] = useState<Rota["diaSemana"]>("Segunda-feira");
   const [dataSaida, setDataSaida] = useState("");
-  const [itens, setItens] = useState([{ produtoId: produtos[0]?.id || "1", quantidade: 1 }]);
+  const [itens, setItens] = useState<{ produtoId: string; quantidade: number }[]>([
+    { produtoId: "", quantidade: 1 },
+  ]);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
-    setDataSaida(new Date().toISOString().split("T")[0]);
+    const id = requestAnimationFrame(() => {
+      setDataSaida(new Date().toISOString().split("T")[0]);
+    });
+    return () => cancelAnimationFrame(id);
   }, []);
 
+  const itensComPadrao = itens.map((item) => ({
+    ...item,
+    produtoId: item.produtoId || produtos[0]?.id || "",
+  }));
+
   const diasUteis: Rota["diaSemana"][] = [
-    "Segunda-feira", 
-    "Terça-feira", 
-    "Quarta-feira", 
-    "Quinta-feira", 
-    "Sexta-feira"
+    "Segunda-feira",
+    "Terça-feira",
+    "Quarta-feira",
+    "Quinta-feira",
+    "Sexta-feira",
   ];
 
   const adicionarLinha = () => {
-    setItens([...itens, { produtoId: produtos[0]?.id || "1", quantidade: 1 }]);
+    if (produtos.length === 0) return;
+    setItens([...itens, { produtoId: produtos[0].id, quantidade: 1 }]);
   };
 
   const removerLinha = (index: number) => {
@@ -52,19 +67,33 @@ export default function NovaRota() {
     setItens(novos);
   };
 
-  const valorTotalPrevisto = itens.reduce((soma, item) => {
+  const valorTotalPrevisto = itensComPadrao.reduce((soma, item) => {
     const prod = produtos.find((p) => p.id === item.produtoId);
     return soma + item.quantidade * (prod?.precoUnitario || 0);
   }, 0);
 
-  const salvar = (e: React.FormEvent) => {
+  const salvar = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErro(null);
+
     if (!nomeRota.trim() || !entregador.trim()) {
-      alert("Preencha o nome da rota e o entregador!");
+      setErro("Preencha o nome da rota e o entregador.");
       return;
     }
-    adicionarRota(nomeRota, entregador, diaSemana, dataSaida, itens);
-    router.push("/rotas");
+
+    if (itensComPadrao.length === 0 || itensComPadrao.some((i) => !i.produtoId || i.quantidade <= 0)) {
+      setErro("Adicione ao menos um produto com quantidade válida.");
+      return;
+    }
+
+    setSalvando(true);
+    try {
+      await adicionarRota(nomeRota, entregador, diaSemana, dataSaida, itensComPadrao);
+      router.push("/rotas");
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Não foi possível cadastrar a rota.");
+      setSalvando(false);
+    }
   };
 
   return (
@@ -100,7 +129,7 @@ export default function NovaRota() {
           {/* Seção 1: Informações Gerais */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="md:col-span-2">
-              <label 
+              <label
                 htmlFor="nome-rota"
                 className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-2"
               >
@@ -121,7 +150,7 @@ export default function NovaRota() {
             </div>
 
             <div>
-              <label 
+              <label
                 htmlFor="dia-semana"
                 className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-2"
               >
@@ -143,7 +172,7 @@ export default function NovaRota() {
             </div>
 
             <div>
-              <label 
+              <label
                 htmlFor="data-saida"
                 className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-2"
               >
@@ -163,7 +192,7 @@ export default function NovaRota() {
             </div>
 
             <div className="md:col-span-2">
-              <label 
+              <label
                 htmlFor="entregador"
                 className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-2"
               >
@@ -195,68 +224,76 @@ export default function NovaRota() {
               </div>
               <button
                 type="button"
+                disabled={produtos.length === 0}
                 onClick={adicionarLinha}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B97F12] hover:text-[#9A6A0C] bg-[#FFF8E8] border border-[#F0DDB0] px-3.5 py-2 rounded-xl transition shadow-2xs"
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B97F12] hover:text-[#9A6A0C] bg-[#FFF8E8] border border-[#F0DDB0] px-3.5 py-2 rounded-xl transition shadow-2xs disabled:opacity-50"
               >
                 <Plus className="w-4 h-4" />
                 <span>Adicionar Produto</span>
               </button>
             </div>
 
-            <div className="space-y-3">
-              {itens.map((item, idx) => {
-                const prodSelecionado = produtos.find((p) => p.id === item.produtoId);
-                const labelUnidade = prodSelecionado?.tipoUnidade === "kg" ? "kg" : "fardos";
+            {carregandoDados ? (
+              <div className="p-6 text-center text-sm text-[#8C7A6B] flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin text-[#D99B26]" />
+                <span>Carregando catálogo de produtos...</span>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {itensComPadrao.map((item, idx) => {
+                  const prodSelecionado = produtos.find((p) => p.id === item.produtoId);
+                  const labelUnidade = prodSelecionado?.tipoUnidade === "kg" ? "kg" : "fardos";
 
-                return (
-                  <div 
-                    key={idx} 
-                    className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center bg-[#FDFBF7] p-4 rounded-2xl border border-[#EFE6D5] transition-all hover:border-[#D99B26]/50 shadow-2xs"
-                  >
-                    <div className="flex-1">
-                      <select
-                        aria-label="Produto da Carga"
-                        value={item.produtoId}
-                        onChange={(e) => atualizarItem(idx, "produtoId", e.target.value)}
-                        className="w-full p-3 rounded-xl border border-[#DFD3C3] bg-white text-sm font-medium text-[#2C1E16] outline-none focus:border-[#D99B26] focus:ring-2 focus:ring-[#D99B26]/20"
-                      >
-                        {produtos.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.nome} ({p.gramatura}) — {p.precoUnitario.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/{p.tipoUnidade === "kg" ? "kg" : "fardo"}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min={1}
-                        step={prodSelecionado?.tipoUnidade === "kg" ? "0.5" : "1"}
-                        value={item.quantidade}
-                        onChange={(e) => atualizarItem(idx, "quantidade", Number(e.target.value))}
-                        className="w-28 p-3 rounded-xl border border-[#DFD3C3] text-center font-bold bg-white text-sm outline-none focus:border-[#D99B26] focus:ring-2 focus:ring-[#D99B26]/20"
-                        placeholder="Qtd"
-                      />
-                      <span className="w-16 text-xs font-bold uppercase text-[#7A6858]">
-                        {labelUnidade}
-                      </span>
-
-                      {itens.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removerLinha(idx)}
-                          aria-label="Remover produto da rota"
-                          className="text-[#E53935] hover:bg-red-50 p-3 rounded-xl transition"
+                  return (
+                    <div
+                      key={idx}
+                      className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center bg-[#FDFBF7] p-4 rounded-2xl border border-[#EFE6D5] transition-all hover:border-[#D99B26]/50 shadow-2xs"
+                    >
+                      <div className="flex-1">
+                        <select
+                          aria-label="Produto da Carga"
+                          value={item.produtoId}
+                          onChange={(e) => atualizarItem(idx, "produtoId", e.target.value)}
+                          className="w-full p-3 rounded-xl border border-[#DFD3C3] bg-white text-sm font-medium text-[#2C1E16] outline-none focus:border-[#D99B26] focus:ring-2 focus:ring-[#D99B26]/20"
                         >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
+                          {produtos.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.nome} ({p.gramatura}) — {p.precoUnitario.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}/{p.tipoUnidade === "kg" ? "kg" : "fardo"}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          min={1}
+                          step={prodSelecionado?.tipoUnidade === "kg" ? "0.5" : "1"}
+                          value={item.quantidade}
+                          onChange={(e) => atualizarItem(idx, "quantidade", Number(e.target.value))}
+                          className="w-28 p-3 rounded-xl border border-[#DFD3C3] text-center font-bold bg-white text-sm outline-none focus:border-[#D99B26] focus:ring-2 focus:ring-[#D99B26]/20"
+                          placeholder="Qtd"
+                        />
+                        <span className="w-16 text-xs font-bold uppercase text-[#7A6858]">
+                          {labelUnidade}
+                        </span>
+
+                        {itens.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removerLinha(idx)}
+                            aria-label="Remover produto da rota"
+                            className="text-[#E53935] hover:bg-red-50 p-3 rounded-xl transition"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Resumo Financeiro da Carga */}
@@ -277,13 +314,25 @@ export default function NovaRota() {
             </span>
           </div>
 
+          {erro && (
+            <div role="alert" className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs font-medium text-[#E53935]">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{erro}</span>
+            </div>
+          )}
+
           {/* Botão de Submissão */}
           <button
             type="submit"
-            className="w-full py-4 bg-[#2C1E16] text-[#FAF6F0] font-bold rounded-2xl hover:bg-[#3E2B20] transition-all duration-300 flex items-center justify-center gap-2.5 shadow-lg shadow-[#2C1E16]/20 active:scale-[0.99]"
+            disabled={salvando || carregandoDados}
+            className="w-full py-4 bg-[#2C1E16] text-[#FAF6F0] font-bold rounded-2xl hover:bg-[#3E2B20] transition-all duration-300 flex items-center justify-center gap-2.5 shadow-lg shadow-[#2C1E16]/20 active:scale-[0.99] disabled:opacity-60"
           >
-            <CheckCircle2 className="w-5 h-5 text-[#D99B26]" />
-            <span>Cadastrar Rota de Entrega</span>
+            {salvando ? (
+              <Loader2 className="w-5 h-5 animate-spin text-[#D99B26]" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5 text-[#D99B26]" />
+            )}
+            <span>{salvando ? "Salvando Rota..." : "Cadastrar Rota de Entrega"}</span>
           </button>
         </form>
       </div>

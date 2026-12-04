@@ -1,42 +1,105 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
-import { useSistema } from "@/context/SistemaContext";
-import { 
-  Package, 
-  Plus, 
-  Sparkles, 
-  Tag, 
-  Scale, 
-  DollarSign, 
-  CheckCircle2, 
-  Layers 
+import { useSistema, type Produto } from "@/context/SistemaContext";
+import {
+  Package,
+  Plus,
+  Sparkles,
+  Tag,
+  CheckCircle2,
+  Layers,
+  Pencil,
+  Trash2,
+  AlertCircle,
+  Loader2,
+  X,
 } from "lucide-react";
 
 export default function Cadastros() {
-  const { produtos, adicionarProduto } = useSistema();
+  const { produtos, carregandoDados, adicionarProduto, editarProduto, excluirProduto } = useSistema();
   const [nome, setNome] = useState("");
   const [gramatura, setGramatura] = useState("100g");
   const [tipoUnidade, setTipoUnidade] = useState<"fardos" | "kg">("fardos");
   const [unidades, setUnidades] = useState(20);
   const [precoUnitario, setPrecoUnitario] = useState(68.0);
-  const [sucesso, setSucesso] = useState(false);
 
-  const handleAdd = (e: React.FormEvent) => {
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [excluindoId, setExcluindoId] = useState<string | null>(null);
+  const [sucesso, setSucesso] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const limparFormulario = () => {
+    setEditandoId(null);
+    setNome("");
+    setGramatura("100g");
+    setTipoUnidade("fardos");
+    setUnidades(20);
+    setPrecoUnitario(68.0);
+  };
+
+  const iniciarEdicao = (produto: Produto) => {
+    setErro(null);
+    setSucesso(null);
+    setEditandoId(produto.id);
+    setNome(produto.nome);
+    setTipoUnidade(produto.tipoUnidade);
+    setGramatura(produto.gramatura);
+    setUnidades(produto.unidadesPorFardo || 1);
+    setPrecoUnitario(produto.precoUnitario);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nome.trim()) return;
 
-    adicionarProduto(
-      nome, 
-      tipoUnidade === "kg" ? "Kg" : gramatura, 
-      tipoUnidade, 
-      unidades, 
-      precoUnitario
-    );
+    setErro(null);
+    setSucesso(null);
+    setSalvando(true);
 
-    setNome("");
-    setSucesso(true);
-    setTimeout(() => setSucesso(false), 3500);
+    const gramaturaFinal = tipoUnidade === "kg" ? "Kg" : gramatura.trim() || "100g";
+    const unidadesFinal = tipoUnidade === "kg" ? 1 : Math.max(1, Number(unidades) || 1);
+
+    try {
+      if (editandoId) {
+        await editarProduto(editandoId, {
+          nome,
+          gramatura: gramaturaFinal,
+          tipoUnidade,
+          unidadesPorFardo: unidadesFinal,
+          precoUnitario,
+        });
+        setSucesso("Produto atualizado com sucesso!");
+      } else {
+        await adicionarProduto(nome, gramaturaFinal, tipoUnidade, unidadesFinal, precoUnitario);
+        setSucesso("Produto cadastrado com sucesso e adicionado ao catálogo!");
+      }
+      limparFormulario();
+      setTimeout(() => setSucesso(null), 3500);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao salvar produto.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const handleExcluir = async (produto: Produto) => {
+    if (!window.confirm(`Deseja realmente excluir o produto "${produto.nome}"?`)) return;
+
+    setErro(null);
+    setSucesso(null);
+    setExcluindoId(produto.id);
+    try {
+      await excluirProduto(produto.id);
+      if (editandoId === produto.id) limparFormulario();
+      setSucesso("Produto excluído com sucesso!");
+      setTimeout(() => setSucesso(null), 3500);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao excluir produto.");
+    } finally {
+      setExcluindoId(null);
+    }
   };
 
   return (
@@ -57,25 +120,41 @@ export default function Cadastros() {
                 Gestão de Biscoitos Rodrigo
               </h1>
               <p className="text-sm text-[#7A6858] mt-1.5 max-w-2xl leading-relaxed">
-                Cadastre e gerencie sabores, gramaturas, tipos de embalagem (fardos ou quilos) e preços unitários oficiais da linha de produção.
+                Cadastre, edite e gerencie sabores, gramaturas, tipos de embalagem (fardos ou quilos) e preços unitários oficiais da linha de produção.
               </p>
             </div>
           </div>
         </div>
       </header>
 
-      {/* Formulário de Cadastro */}
+      {/* Formulário de Cadastro / Edição */}
       <section className="bg-white p-6 sm:p-8 rounded-3xl shadow-xl shadow-[#2C1E16]/[0.04] border border-[#EADFCB] space-y-6">
-        <div className="border-b border-[#F2EADE] pb-5">
-          <h2 className="text-base font-bold text-[#2C1E16] flex items-center gap-2">
-            <Tag className="w-4 h-4 text-[#D99B26]" />
-            <span>Cadastrar Novo Produto</span>
-          </h2>
-          <p className="text-xs text-[#8C7A6B] mt-0.5">Preencha os campos abaixo para disponibilizar o item nas rotas e romaneios.</p>
+        <div className="border-b border-[#F2EADE] pb-5 flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-bold text-[#2C1E16] flex items-center gap-2">
+              <Tag className="w-4 h-4 text-[#D99B26]" />
+              <span>{editandoId ? "Editar Produto" : "Cadastrar Novo Produto"}</span>
+            </h2>
+            <p className="text-xs text-[#8C7A6B] mt-0.5">
+              {editandoId
+                ? "Atualize os campos abaixo e salve as alterações no catálogo."
+                : "Preencha os campos abaixo para disponibilizar o item nas rotas e romaneios."}
+            </p>
+          </div>
+          {editandoId && (
+            <button
+              type="button"
+              onClick={limparFormulario}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#DFD3C3] text-xs font-bold text-[#7A6858] hover:bg-[#FAF6F0] transition"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Cancelar edição</span>
+            </button>
+          )}
         </div>
 
-        <form onSubmit={handleAdd} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-          <div className="md:col-span-4">
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <div className="md:col-span-3">
             <label htmlFor="nome-produto" className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-2">
               Nome do Biscoito
             </label>
@@ -119,6 +198,21 @@ export default function Cadastros() {
             />
           </div>
 
+          <div className="md:col-span-1">
+            <label htmlFor="unidades-fardo" className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-2">
+              Pcts/Fardo
+            </label>
+            <input
+              id="unidades-fardo"
+              type="number"
+              min="1"
+              disabled={tipoUnidade === "kg"}
+              value={tipoUnidade === "kg" ? 1 : unidades}
+              onChange={(e) => setUnidades(Number(e.target.value))}
+              className="w-full rounded-xl border border-[#DFD3C3] bg-[#FDFBF7] px-2.5 py-3 text-sm font-bold text-center text-[#2C1E16] disabled:opacity-60 disabled:cursor-not-allowed outline-none transition focus:bg-white focus:border-[#D99B26] tabular-nums"
+            />
+          </div>
+
           <div className="md:col-span-2">
             <label htmlFor="preco-unitario" className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-2">
               Valor (R$)
@@ -138,18 +232,26 @@ export default function Cadastros() {
           <div className="md:col-span-2">
             <button
               type="submit"
-              className="w-full py-3.5 bg-[#2C1E16] text-[#FAF6F0] font-bold text-xs uppercase tracking-wider rounded-xl hover:bg-[#3E2B20] transition-all duration-300 flex items-center justify-center gap-2 shadow-md shadow-[#2C1E16]/15 active:scale-[0.99]"
+              disabled={salvando}
+              className="w-full py-3.5 bg-[#2C1E16] text-[#FAF6F0] font-bold text-xs uppercase tracking-wider rounded-xl hover:bg-[#3E2B20] transition-all duration-300 flex items-center justify-center gap-2 shadow-md shadow-[#2C1E16]/15 active:scale-[0.99] disabled:opacity-60"
             >
-              <Plus className="w-4 h-4 text-[#D99B26]" />
-              <span>Salvar</span>
+              {salvando ? <Loader2 className="w-4 h-4 animate-spin text-[#D99B26]" /> : <Plus className="w-4 h-4 text-[#D99B26]" />}
+              <span>{editandoId ? "Atualizar" : "Salvar"}</span>
             </button>
           </div>
         </form>
 
+        {erro && (
+          <div role="alert" className="flex items-center gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs font-medium text-[#E53935]">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{erro}</span>
+          </div>
+        )}
+
         {sucesso && (
           <div role="status" className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-medium text-emerald-800 animate-in fade-in duration-200">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Produto cadastrado com sucesso e adicionado ao catálogo!</span>
+            <span>{sucesso}</span>
           </div>
         )}
       </section>
@@ -177,12 +279,22 @@ export default function Cadastros() {
                 <th className="p-5 text-center">Gramatura</th>
                 <th className="p-5 text-center">Tipo de Venda</th>
                 <th className="p-5 text-right">Valor Unitário</th>
+                <th className="p-5 text-right">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#F2EADE]">
-              {produtos.length === 0 ? (
+              {carregandoDados ? (
                 <tr>
-                  <td colSpan={4} className="p-10 text-center text-sm text-[#8C7A6B]">
+                  <td colSpan={5} className="p-10 text-center text-sm text-[#8C7A6B]">
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#D99B26]" />
+                      Carregando produtos do banco...
+                    </span>
+                  </td>
+                </tr>
+              ) : produtos.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-10 text-center text-sm text-[#8C7A6B]">
                     Nenhum produto cadastrado até o momento. Utilize o formulário acima para começar.
                   </td>
                 </tr>
@@ -208,6 +320,27 @@ export default function Cadastros() {
                       <span className="text-xs font-normal text-[#8C7A6B] ml-1">
                         /{p.tipoUnidade === "kg" ? "kg" : "fardo"}
                       </span>
+                    </td>
+                    <td className="p-5 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => iniciarEdicao(p)}
+                          aria-label={`Editar ${p.nome}`}
+                          className="p-2 rounded-xl text-[#7A6858] hover:text-[#2C1E16] hover:bg-[#FFF8E8] transition"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={excluindoId === p.id}
+                          onClick={() => handleExcluir(p)}
+                          aria-label={`Excluir ${p.nome}`}
+                          className="p-2 rounded-xl text-[#E53935] hover:bg-red-50 transition disabled:opacity-50"
+                        >
+                          {excluindoId === p.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))

@@ -1,7 +1,7 @@
-﻿"use client";
+"use client";
 
 import { useMemo, useState } from "react";
-import { useSistema } from "@/context/SistemaContext";
+import { useSistema, type Funcionario } from "@/context/SistemaContext";
 import {
   Users,
   Shield,
@@ -9,86 +9,15 @@ import {
   Phone,
   Building2,
   Search,
-  Sparkles,
   UserCheck,
   Filter,
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
-
-interface FuncionarioItem {
-  id: string;
-  nome: string;
-  cargo: string;
-  departamento: string;
-  contato: string;
-  funcaoPrincipal: string;
-}
-
-const EQUIPE_PADRAO: FuncionarioItem[] = [
-  {
-    id: "func-1",
-    nome: "Felipe",
-    cargo: "Diretor Operacional",
-    departamento: "Diretoria",
-    contato: "(14) 99811-1001",
-    funcaoPrincipal: "Supervisão geral da fábrica, aprovação de rotas estratégicas, gestão de metas e acompanhamento de indicadores.",
-  },
-  {
-    id: "func-2",
-    nome: "Isabela",
-    cargo: "Gerente Financeira & Faturamento",
-    departamento: "Financeiro",
-    contato: "(14) 99811-1002",
-    funcaoPrincipal: "Fechamento financeiro semanal, conferência de boletos, controle de retornos líquidos e conciliação de caixa.",
-  },
-  {
-    id: "func-3",
-    nome: "Camila",
-    cargo: "Analista Administrativa & RH",
-    departamento: "Administrativo",
-    contato: "(14) 99811-1003",
-    funcaoPrincipal: "Gestão de cadastros no sistema, controle de escalas, suporte ao faturamento e atendimento corporativo.",
-  },
-  {
-    id: "func-4",
-    nome: "Luis",
-    cargo: "Coordenador de Expedição",
-    departamento: "Logística",
-    contato: "(14) 99811-1004",
-    funcaoPrincipal: "Montagem dos romaneios diários, conferência física de fardos e quilos antes do embarque e liberação dos veículos.",
-  },
-  {
-    id: "func-5",
-    nome: "Loislene",
-    cargo: "Supervisora de Produção & Qualidade",
-    departamento: "Produção",
-    contato: "(14) 99811-1005",
-    funcaoPrincipal: "Controle de forneada, padronização de gramaturas, empacotamento e garantia de qualidade dos biscoitos.",
-  },
-  {
-    id: "func-6",
-    nome: "Marcos",
-    cargo: "Motorista Entregador",
-    departamento: "Logística",
-    contato: "(14) 99811-1006",
-    funcaoPrincipal: "Execução das rotas de entrega de segunda a sexta, conferência junto aos clientes e registro de eventuais retornos.",
-  },
-  {
-    id: "func-7",
-    nome: "Joel",
-    cargo: "Motorista Entregador",
-    departamento: "Logística",
-    contato: "(14) 99811-1007",
-    funcaoPrincipal: "Transporte e distribuição de cargas regionais, prestação de contas de romaneios e cuidado com a frota.",
-  },
-  {
-    id: "func-8",
-    nome: "Diego",
-    cargo: "Auxiliar de Logística & Estoque",
-    departamento: "Logística",
-    contato: "(14) 99811-1008",
-    funcaoPrincipal: "Separação de pedidos por sabor e gramatura, organização dos fardos no galpão e apoio no carregamento.",
-  },
-];
 
 function obterIniciais(nome: string) {
   const partes = nome.trim().split(/\s+/);
@@ -97,20 +26,34 @@ function obterIniciais(nome: string) {
 }
 
 export default function GestaoEquipe() {
-  const { funcionarios } = useSistema();
+  const {
+    funcionarios,
+    carregandoDados,
+    adicionarFuncionario,
+    editarFuncionario,
+    excluirFuncionario,
+  } = useSistema();
   const [busca, setBusca] = useState("");
   const [departamentoFiltro, setDepartamentoFiltro] = useState("Todos");
 
-  const listaBase: FuncionarioItem[] =
-    funcionarios && funcionarios.length > 0 ? funcionarios : EQUIPE_PADRAO;
+  const [modalAberto, setModalAberto] = useState(false);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [nome, setNome] = useState("");
+  const [cargo, setCargo] = useState("");
+  const [departamento, setDepartamento] = useState("");
+  const [contato, setContato] = useState("");
+  const [funcaoPrincipal, setFuncaoPrincipal] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [excluindoId, setExcluindoId] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
 
   const departamentos = useMemo(() => {
-    const unicos = Array.from(new Set(listaBase.map((f) => f.departamento).filter(Boolean)));
+    const unicos = Array.from(new Set(funcionarios.map((f) => f.departamento).filter(Boolean)));
     return ["Todos", ...unicos];
-  }, [listaBase]);
+  }, [funcionarios]);
 
   const funcionariosFiltrados = useMemo(() => {
-    return listaBase.filter((func) => {
+    return funcionarios.filter((func) => {
       const bateDepto =
         departamentoFiltro === "Todos" || func.departamento === departamentoFiltro;
       const termo = busca.toLowerCase().trim();
@@ -122,7 +65,62 @@ export default function GestaoEquipe() {
 
       return bateDepto && bateBusca;
     });
-  }, [listaBase, departamentoFiltro, busca]);
+  }, [funcionarios, departamentoFiltro, busca]);
+
+  const abrirNovo = () => {
+    setErro(null);
+    setEditandoId(null);
+    setNome("");
+    setCargo("");
+    setDepartamento("");
+    setContato("");
+    setFuncaoPrincipal("");
+    setModalAberto(true);
+  };
+
+  const abrirEdicao = (func: Funcionario) => {
+    setErro(null);
+    setEditandoId(func.id);
+    setNome(func.nome);
+    setCargo(func.cargo);
+    setDepartamento(func.departamento);
+    setContato(func.contato);
+    setFuncaoPrincipal(func.funcaoPrincipal);
+    setModalAberto(true);
+  };
+
+  const salvarColaborador = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErro(null);
+    setSalvando(true);
+
+    try {
+      const dados = { nome, cargo, departamento, contato, funcaoPrincipal };
+      if (editandoId) {
+        await editarFuncionario(editandoId, dados);
+      } else {
+        await adicionarFuncionario(dados);
+      }
+      setModalAberto(false);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao salvar colaborador.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const handleExcluir = async (func: Funcionario) => {
+    if (!window.confirm(`Deseja realmente excluir "${func.nome}" da equipe?`)) return;
+    setErro(null);
+    setExcluindoId(func.id);
+    try {
+      await excluirFuncionario(func.id);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao excluir colaborador.");
+    } finally {
+      setExcluindoId(null);
+    }
+  };
 
   return (
     <div className="max-w-6xl mx-auto space-y-8 pb-12">
@@ -150,25 +148,42 @@ export default function GestaoEquipe() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 bg-[#FAF6F0] border border-[#EADFCB] px-5 py-3.5 rounded-2xl self-start md:self-center shrink-0">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2C1E16] text-[#D99B26]">
-              <UserCheck className="w-5 h-5" />
+          <div className="flex flex-wrap items-center gap-3 self-start md:self-center shrink-0">
+            <div className="flex items-center gap-3 bg-[#FAF6F0] border border-[#EADFCB] px-5 py-3.5 rounded-2xl">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2C1E16] text-[#D99B26]">
+                <UserCheck className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-[#8C7A6B]">
+                  Equipe Ativa
+                </span>
+                <span className="text-lg font-extrabold text-[#2C1E16] tabular-nums">
+                  {funcionarios.length} colaboradores
+                </span>
+              </div>
             </div>
-            <div>
-              <span className="block text-[10px] font-bold uppercase tracking-wider text-[#8C7A6B]">
-                Equipe Ativa
-              </span>
-              <span className="text-lg font-extrabold text-[#2C1E16] tabular-nums">
-                {listaBase.length} colaboradores
-              </span>
-            </div>
+
+            <button
+              type="button"
+              onClick={abrirNovo}
+              className="px-4.5 py-3.5 rounded-2xl bg-[#2C1E16] text-[#FAF6F0] text-xs font-bold uppercase tracking-wider hover:bg-[#3E2B20] transition shadow-md shadow-[#2C1E16]/15 flex items-center gap-2"
+            >
+              <Plus className="w-4 h-4 text-[#D99B26]" />
+              <span>Novo Colaborador</span>
+            </button>
           </div>
         </div>
       </header>
 
+      {erro && !modalAberto && (
+        <div role="alert" className="flex items-center gap-2.5 rounded-2xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-[#E53935]">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{erro}</span>
+        </div>
+      )}
+
       {/* Barra de Busca e Filtros */}
       <section className="bg-white p-5 sm:p-6 rounded-3xl shadow-sm border border-[#EADFCB] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        {/* Campo de Pesquisa */}
         <div className="relative w-full lg:w-80">
           <Search className="w-4 h-4 text-[#9E8B7A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -180,7 +195,6 @@ export default function GestaoEquipe() {
           />
         </div>
 
-        {/* Filtros por Departamento */}
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-wider text-[#8C7A6B] mr-1">
             <Filter className="w-3.5 h-3.5 text-[#D99B26]" /> Setor:
@@ -202,12 +216,136 @@ export default function GestaoEquipe() {
         </div>
       </section>
 
+      {/* Modal Novo / Editar Colaborador */}
+      {modalAberto && (
+        <div className="fixed inset-0 bg-[#2C1E16]/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
+          <div className="bg-white max-w-lg w-full p-6 sm:p-8 rounded-3xl shadow-2xl border border-[#EADFCB] space-y-6">
+            <div className="flex items-start justify-between border-b border-[#F2EADE] pb-4">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-[#B97F12]">
+                  Recursos Humanos
+                </span>
+                <h3 className="text-xl font-serif font-bold text-[#2C1E16] mt-1">
+                  {editandoId ? "Editar Colaborador" : "Novo Colaborador"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalAberto(false)}
+                className="text-[#8C7A6B] hover:text-[#2C1E16] p-1.5 rounded-xl hover:bg-[#FAF6F0] transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={salvarColaborador} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-1.5">
+                  Nome
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={nome}
+                  onChange={(e) => setNome(e.target.value)}
+                  className="w-full rounded-xl border border-[#DFD3C3] bg-[#FDFBF7] px-3.5 py-2.5 text-sm outline-none focus:bg-white focus:border-[#D99B26]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-1.5">
+                    Cargo
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={cargo}
+                    onChange={(e) => setCargo(e.target.value)}
+                    className="w-full rounded-xl border border-[#DFD3C3] bg-[#FDFBF7] px-3.5 py-2.5 text-sm outline-none focus:bg-white focus:border-[#D99B26]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-1.5">
+                    Departamento
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={departamento}
+                    onChange={(e) => setDepartamento(e.target.value)}
+                    className="w-full rounded-xl border border-[#DFD3C3] bg-[#FDFBF7] px-3.5 py-2.5 text-sm outline-none focus:bg-white focus:border-[#D99B26]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-1.5">
+                  Contato (Telefone / WhatsApp)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={contato}
+                  onChange={(e) => setContato(e.target.value)}
+                  placeholder="(14) 99811-1000"
+                  className="w-full rounded-xl border border-[#DFD3C3] bg-[#FDFBF7] px-3.5 py-2.5 text-sm outline-none focus:bg-white focus:border-[#D99B26]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-1.5">
+                  Atribuições Principais
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={funcaoPrincipal}
+                  onChange={(e) => setFuncaoPrincipal(e.target.value)}
+                  className="w-full rounded-xl border border-[#DFD3C3] bg-[#FDFBF7] px-3.5 py-2.5 text-sm outline-none focus:bg-white focus:border-[#D99B26]"
+                />
+              </div>
+
+              {erro && (
+                <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-[#E53935]">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{erro}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-[#F2EADE]">
+                <button
+                  type="button"
+                  onClick={() => setModalAberto(false)}
+                  className="px-4 py-2.5 rounded-xl border border-[#DFD3C3] text-sm font-bold text-[#7A6858] hover:bg-[#FAF8F5] transition"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvando}
+                  className="px-5 py-2.5 rounded-xl bg-[#2C1E16] text-white text-sm font-bold hover:bg-[#3E2B20] transition flex items-center gap-2 disabled:opacity-60"
+                >
+                  {salvando && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>{editandoId ? "Salvar Alterações" : "Cadastrar"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Grade de Colaboradores */}
-      {funcionariosFiltrados.length === 0 ? (
+      {carregandoDados ? (
+        <div className="bg-white p-12 rounded-3xl text-center border border-[#EADFCB] shadow-xs flex items-center justify-center gap-2 text-sm text-[#8C7A6B]">
+          <Loader2 className="w-5 h-5 animate-spin text-[#D99B26]" />
+          <span>Carregando equipe do banco de dados...</span>
+        </div>
+      ) : funcionariosFiltrados.length === 0 ? (
         <div className="bg-white p-12 rounded-3xl text-center border border-[#EADFCB] shadow-xs">
           <p className="text-sm font-bold text-[#2C1E16]">Nenhum colaborador encontrado</p>
           <p className="text-xs text-[#8C7A6B] mt-1">
-            Tente ajustar os termos de busca ou selecione outro departamento acima.
+            Tente ajustar os termos de busca, selecione outro departamento ou cadastre um novo colaborador.
           </p>
         </div>
       ) : (
@@ -217,27 +355,43 @@ export default function GestaoEquipe() {
               key={func.id}
               className="group bg-white p-6 sm:p-7 rounded-3xl shadow-sm border border-[#EADFCB] flex flex-col justify-between space-y-5 relative overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:border-[#D99B26]/50"
             >
-              {/* Barra lateral dourada */}
               <div
                 className="absolute inset-y-0 left-0 w-1.5 bg-gradient-to-b from-[#D99B26] to-[#B97F12]"
                 aria-hidden
               />
 
               <div>
-                {/* Topo do Card: Departamento e Contato */}
                 <div className="flex flex-wrap justify-between items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider px-3 py-1 bg-[#FFF8E8] text-[#B97F12] rounded-lg border border-[#F0DDB0]">
                     <Building2 className="w-3.5 h-3.5" />
                     {func.departamento}
                   </span>
 
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#7A6858] bg-[#FAF6F0] px-3 py-1 rounded-lg border border-[#EFE6D5] tabular-nums">
-                    <Phone className="w-3.5 h-3.5 text-[#D99B26]" />
-                    {func.contato}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#7A6858] bg-[#FAF6F0] px-3 py-1 rounded-lg border border-[#EFE6D5] tabular-nums">
+                      <Phone className="w-3.5 h-3.5 text-[#D99B26]" />
+                      {func.contato}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => abrirEdicao(func)}
+                      aria-label={`Editar ${func.nome}`}
+                      className="p-1.5 rounded-lg text-[#7A6858] hover:text-[#2C1E16] hover:bg-[#FFF8E8] transition"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={excluindoId === func.id}
+                      onClick={() => handleExcluir(func)}
+                      aria-label={`Excluir ${func.nome}`}
+                      className="p-1.5 rounded-lg text-[#E53935] hover:bg-red-50 transition disabled:opacity-50"
+                    >
+                      {excluindoId === func.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
                 </div>
 
-                {/* Identificação com Avatar */}
                 <div className="flex items-center gap-4 mt-5">
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#2C1E16] text-[#F3C669] font-serif font-bold text-base shadow-sm group-hover:scale-105 transition-transform">
                     {obterIniciais(func.nome)}
@@ -253,7 +407,6 @@ export default function GestaoEquipe() {
                 </div>
               </div>
 
-              {/* Bloco de Atribuições */}
               <div className="bg-[#FDFBF7] p-4 rounded-2xl border border-[#EFE6D5] space-y-1.5">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#7A6858] flex items-center gap-1.5">
                   <Briefcase className="w-3.5 h-3.5 text-[#D99B26]" />

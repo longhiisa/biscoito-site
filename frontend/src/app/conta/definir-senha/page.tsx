@@ -4,16 +4,16 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSistema } from "@/context/SistemaContext";
 import { createClient as createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { 
-  KeyRound, 
-  Lock, 
-  Eye, 
-  EyeOff, 
-  ShieldCheck, 
-  AlertCircle, 
-  Loader2, 
+import {
+  KeyRound,
+  Lock,
+  Eye,
+  EyeOff,
+  ShieldCheck,
+  AlertCircle,
+  Loader2,
   Cookie,
-  CheckCircle2 
+  CheckCircle2
 } from "lucide-react";
 
 export default function DefinirSenha() {
@@ -101,7 +101,7 @@ export default function DefinirSenha() {
           <form onSubmit={salvarSenha} className="space-y-5">
             {/* Campo Nova Senha */}
             <div>
-              <label 
+              <label
                 htmlFor="nova-senha"
                 className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-2"
               >
@@ -133,7 +133,7 @@ export default function DefinirSenha() {
 
             {/* Campo Confirme a Senha */}
             <div>
-              <label 
+              <label
                 htmlFor="confirme-senha"
                 className="block text-xs font-bold uppercase tracking-wider text-[#5C4938] mb-2"
               >
@@ -165,8 +165,8 @@ export default function DefinirSenha() {
 
             {/* Alerta de Erro */}
             {erro && (
-              <div 
-                role="alert" 
+              <div
+                role="alert"
                 className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs font-medium text-red-800 animate-in fade-in duration-200"
               >
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
@@ -197,7 +197,7 @@ export default function DefinirSenha() {
 
         {/* Rodapé */}
         <p className="text-xs text-center text-[#8C7A6B] mt-6">
-          © {new Date().getFullYear()} Biscoitos Rodrigo · Todos os direitos reservados.
+          © 2026 Biscoitos Rodrigo · Todos os direitos reservados.
         </p>
       </div>
     </div>

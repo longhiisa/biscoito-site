@@ -1,4 +1,5 @@
-﻿"use client";
+"use client";
+
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { createClient as createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -27,6 +28,7 @@ export interface ItemRota {
 
 export interface Rota {
   id: string;
+  codigo?: string;
   nomeRota: string;
   entregador: string;
   diaSemana: "Segunda-feira" | "Terça-feira" | "Quarta-feira" | "Quinta-feira" | "Sexta-feira";
@@ -45,38 +47,118 @@ export interface Funcionario {
   contato: string;
 }
 
+export type ProdutoInput = Omit<Produto, "id">;
+export type FuncionarioInput = Omit<Funcionario, "id">;
+export type RotaUpdateInput = {
+  nomeRota: string;
+  entregador: string;
+  diaSemana: Rota["diaSemana"];
+  dataSaida: string;
+};
+
 interface SistemaContextType {
   usuario: Usuario | null;
+  carregandoDados: boolean;
+  erroDados: string | null;
+  recarregarDados: () => Promise<void>;
   atualizarUsuario: (login?: string) => Promise<Usuario | null>;
   limparUsuario: () => void;
   produtos: Produto[];
   setProdutos: React.Dispatch<React.SetStateAction<Produto[]>>;
-  adicionarProduto: (nome: string, gramatura: string, tipoUnidade: "fardos" | "kg", unidadesPorFardo: number, precoUnitario: number) => void;
+  adicionarProduto: (
+    nome: string,
+    gramatura: string,
+    tipoUnidade: "fardos" | "kg",
+    unidadesPorFardo: number,
+    precoUnitario: number
+  ) => Promise<void>;
+  editarProduto: (id: string, dados: ProdutoInput) => Promise<void>;
+  excluirProduto: (id: string) => Promise<void>;
   rotas: Rota[];
-  adicionarRota: (nomeRota: string, entregador: string, diaSemana: Rota["diaSemana"], dataSaida: string, itens: { produtoId: string; quantidade: number }[]) => void;
-  registrarFechamentoRota: (rotaId: string, statusEntrega: "Entregue por Inteiro" | "Com Retorno", retornos: { produtoId: string; quantidadeRetornada: number }[], observacaoRetorno: string) => void;
+  adicionarRota: (
+    nomeRota: string,
+    entregador: string,
+    diaSemana: Rota["diaSemana"],
+    dataSaida: string,
+    itens: { produtoId: string; quantidade: number }[]
+  ) => Promise<void>;
+  editarRota: (id: string, dados: RotaUpdateInput) => Promise<void>;
+  excluirRota: (id: string) => Promise<void>;
+  registrarFechamentoRota: (
+    rotaId: string,
+    statusEntrega: "Entregue por Inteiro" | "Com Retorno",
+    retornos: { produtoId: string; quantidadeRetornada: number }[],
+    observacaoRetorno: string
+  ) => Promise<void>;
   funcionarios: Funcionario[];
+  adicionarFuncionario: (dados: FuncionarioInput) => Promise<void>;
+  editarFuncionario: (id: string, dados: FuncionarioInput) => Promise<void>;
+  excluirFuncionario: (id: string) => Promise<void>;
 }
 
 const SistemaContext = createContext<SistemaContextType | null>(null);
 const modoDemonstracao = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
+function mapProdutoRow(row: {
+  id: string;
+  nome: string;
+  gramatura: string;
+  tipo_unidade: string;
+  unidades_por_fardo: number;
+  preco_unitario: number;
+}): Produto {
+  return {
+    id: row.id,
+    nome: row.nome,
+    gramatura: row.gramatura,
+    tipoUnidade: row.tipo_unidade === "kg" ? "kg" : "fardos",
+    unidadesPorFardo: Number(row.unidades_por_fardo),
+    precoUnitario: Number(row.preco_unitario),
+  };
+}
+
+function mapFuncionarioRow(row: {
+  id: string;
+  nome: string;
+  cargo: string;
+  departamento: string;
+  funcao_principal: string;
+  contato: string;
+}): Funcionario {
+  return {
+    id: row.id,
+    nome: row.nome,
+    cargo: row.cargo,
+    departamento: row.departamento,
+    funcaoPrincipal: row.funcao_principal,
+    contato: row.contato,
+  };
+}
+
 export function SistemaProvider({ children }: { children: React.ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null);
+  const [produtos, setProdutos] = useState<Produto[]>([]);
+  const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
+  const [rotas, setRotas] = useState<Rota[]>([]);
+  const [carregandoDados, setCarregandoDados] = useState(true);
+  const [erroDados, setErroDados] = useState<string | null>(null);
 
-  const buscarUsuario = useCallback(async () => {
+  const buscarUsuario = useCallback(async (): Promise<Usuario | null> => {
     if (modoDemonstracao) {
       return {
         id: "demo-user",
         nome: "Usuário de demonstração",
         email: "demo@local",
         cargo: "Acesso de demonstração",
-        role: "usuario" as const,
+        role: "usuario",
       };
     }
 
     const supabase = createSupabaseBrowserClient();
-    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
 
     if (userError) throw userError;
     if (!user) return null;
@@ -88,91 +170,336 @@ export function SistemaProvider({ children }: { children: React.ReactNode }) {
       .single();
 
     if (perfilError) throw perfilError;
-    return perfil;
+
+    return {
+      id: perfil.id,
+      nome: perfil.nome,
+      email: perfil.email,
+      cargo: perfil.cargo,
+      role: perfil.role === "admin" ? "admin" : "usuario",
+    };
   }, []);
 
-  const atualizarUsuario = useCallback(async (login?: string) => {
-    const perfil = modoDemonstracao
-      ? {
-          id: "demo-user",
-          nome: login?.trim() || "Usuário de demonstração",
-          email: login?.trim() || "demo@local",
-          cargo: "Acesso de demonstração",
-          role: "usuario" as const,
-        }
-      : await buscarUsuario();
-    setUsuario(perfil);
-    return perfil;
-  }, [buscarUsuario]);
+  const recarregarDados = useCallback(async () => {
+    if (modoDemonstracao) {
+      setCarregandoDados(false);
+      return;
+    }
+
+    setCarregandoDados(true);
+    setErroDados(null);
+
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        setProdutos([]);
+        setFuncionarios([]);
+        setRotas([]);
+        return;
+      }
+
+      const [produtosRes, funcionariosRes, rotasRes] = await Promise.all([
+        supabase
+          .from("produtos")
+          .select("id, nome, gramatura, tipo_unidade, unidades_por_fardo, preco_unitario")
+          .eq("ativo", true)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("funcionarios")
+          .select("id, nome, cargo, departamento, funcao_principal, contato")
+          .eq("ativo", true)
+          .order("created_at", { ascending: true }),
+        supabase
+          .from("rotas")
+          .select(
+            "id, codigo, nome_rota, entregador, dia_semana, data_saida, status_entrega, observacao_retorno, rota_itens(produto_id, quantidade, quantidade_retornada)"
+          )
+          .order("data_saida", { ascending: false })
+          .order("created_at", { ascending: false }),
+      ]);
+
+      if (produtosRes.error) throw produtosRes.error;
+      if (funcionariosRes.error) throw funcionariosRes.error;
+      if (rotasRes.error) throw rotasRes.error;
+
+      setProdutos((produtosRes.data ?? []).map(mapProdutoRow));
+      setFuncionarios((funcionariosRes.data ?? []).map(mapFuncionarioRow));
+      setRotas(
+        (rotasRes.data ?? []).map((r) => ({
+          id: r.id,
+          codigo: r.codigo,
+          nomeRota: r.nome_rota,
+          entregador: r.entregador,
+          diaSemana: r.dia_semana as Rota["diaSemana"],
+          dataSaida: r.data_saida,
+          statusEntrega: r.status_entrega as Rota["statusEntrega"],
+          observacaoRetorno: r.observacao_retorno ?? undefined,
+          itens: (r.rota_itens ?? []).map((item) => ({
+            produtoId: item.produto_id,
+            quantidade: Number(item.quantidade),
+            quantidadeRetornada: Number(item.quantidade_retornada),
+          })),
+        }))
+      );
+    } catch (error) {
+      console.error("Erro ao carregar dados do Supabase:", error);
+      setErroDados("Não foi possível carregar os dados do servidor. Tente recarregar a página.");
+    } finally {
+      setCarregandoDados(false);
+    }
+  }, []);
+
+  const atualizarUsuario = useCallback(
+    async (login?: string) => {
+      const perfil = modoDemonstracao
+        ? {
+            id: "demo-user",
+            nome: login?.trim() || "Usuário de demonstração",
+            email: login?.trim() || "demo@local",
+            cargo: "Acesso de demonstração",
+            role: "usuario" as const,
+          }
+        : await buscarUsuario();
+      setUsuario(perfil);
+      if (perfil) {
+        await recarregarDados();
+      }
+      return perfil;
+    },
+    [buscarUsuario, recarregarDados]
+  );
+
+  const limparUsuario = useCallback(() => {
+    setUsuario(null);
+    setProdutos([]);
+    setFuncionarios([]);
+    setRotas([]);
+  }, []);
 
   useEffect(() => {
     let ativo = true;
 
     void buscarUsuario()
-      .then((perfil) => {
-        if (ativo) setUsuario(perfil);
+      .then(async (perfil) => {
+        if (!ativo) return;
+        setUsuario(perfil);
+        if (perfil) {
+          await recarregarDados();
+        } else {
+          setCarregandoDados(false);
+        }
       })
       .catch((error: unknown) => {
         console.error("Não foi possível carregar o perfil autenticado:", error);
+        if (ativo) setCarregandoDados(false);
       });
 
     return () => {
       ativo = false;
     };
-  }, [buscarUsuario]);
+  }, [buscarUsuario, recarregarDados]);
 
-  const [produtos, setProdutos] = useState<Produto[]>([
-    { id: "1", nome: "Lanchinho", gramatura: "35g", tipoUnidade: "fardos", unidadesPorFardo: 30, precoUnitario: 45.0 },
-    { id: "2", nome: "Biscoito Tradicional 50g", gramatura: "50g", tipoUnidade: "fardos", unidadesPorFardo: 25, precoUnitario: 52.0 },
-    { id: "3", nome: "Rodriguitos (Cebola e Salsa)", gramatura: "60g", tipoUnidade: "fardos", unidadesPorFardo: 20, precoUnitario: 58.0 },
-    { id: "4", nome: "Juninho", gramatura: "100g", tipoUnidade: "fardos", unidadesPorFardo: 20, precoUnitario: 68.0 },
-    { id: "5", nome: "Biscoito Tradicional 150g", gramatura: "150g", tipoUnidade: "fardos", unidadesPorFardo: 15, precoUnitario: 75.0 },
-    { id: "6", nome: "Rodrigão", gramatura: "500g", tipoUnidade: "fardos", unidadesPorFardo: 10, precoUnitario: 95.0 },
-    { id: "7", nome: "Dedinho (Granel)", gramatura: "Kg", tipoUnidade: "kg", unidadesPorFardo: 1, precoUnitario: 18.5 },
-  ]);
+  // --- PRODUTOS CRUD ---
+  const adicionarProduto = async (
+    nome: string,
+    gramatura: string,
+    tipoUnidade: "fardos" | "kg",
+    unidadesPorFardo: number,
+    precoUnitario: number
+  ) => {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase
+      .from("produtos")
+      .insert({
+        nome: nome.trim(),
+        gramatura: gramatura.trim(),
+        tipo_unidade: tipoUnidade,
+        unidades_por_fardo: unidadesPorFardo,
+        preco_unitario: precoUnitario,
+      })
+      .select("id, nome, gramatura, tipo_unidade, unidades_por_fardo, preco_unitario")
+      .single();
 
-  const [funcionarios] = useState<Funcionario[]>([
-    { id: "1", nome: "Dona Maria Rodrigo", cargo: "Diretora Executiva", departamento: "Diretoria", funcaoPrincipal: "Gestão estratégica, expansão de mercado e supervisão geral.", contato: "(14) 99888-1111" },
-    { id: "2", nome: "Clara Financeira", cargo: "Gerente Administrativa & Financeira", departamento: "Financeiro / Faturamento", funcaoPrincipal: "Controle de faturamento por rota, fluxo de caixa, custos e aprovação de pagamentos.", contato: "(14) 99888-2222" },
-    { id: "3", nome: "Carlos Silva", cargo: "Motorista Entregador Sênior", departamento: "Logística", funcaoPrincipal: "Responsável pelas entregas da Rota Centro e grandes supermercados.", contato: "(14) 99888-3333" },
-    { id: "4", nome: "Marcos Oliveira", cargo: "Entregador e Conferente", departamento: "Logística", funcaoPrincipal: "Execução das rotas de padarias na Zona Sul e conferência de retornos.", contato: "(14) 99888-4444" },
-    { id: "5", nome: "Isabela", cargo: "Auxiliar de Logística & Marketing", departamento: "Operações", funcaoPrincipal: "Operacionalização do sistema de rotas, relatórios semanais e marketing digital.", contato: "(14) 99888-5555" },
-  ]);
-
-  const [rotas, setRotas] = useState<Rota[]>([
-    {
-      id: "ROTA-001",
-      nomeRota: "Rota Centro / Supermercados",
-      entregador: "Carlos Silva",
-      diaSemana: "Segunda-feira",
-      dataSaida: "2026-06-08",
-      statusEntrega: "Entregue por Inteiro",
-      itens: [
-        { produtoId: "1", quantidade: 20, quantidadeRetornada: 0 },
-        { produtoId: "3", quantidade: 15, quantidadeRetornada: 0 },
-        { produtoId: "7", quantidade: 30, quantidadeRetornada: 0 },
-      ],
-    },
-  ]);
-
-  const adicionarProduto = (nome: string, gramatura: string, tipoUnidade: "fardos" | "kg", unidadesPorFardo: number, precoUnitario: number) => {
-    setProdutos((prev: Produto[]) => [...prev, { id: String(Date.now()), nome, gramatura, tipoUnidade, unidadesPorFardo, precoUnitario }]);
+    if (error) throw new Error("Não foi possível cadastrar o produto.");
+    setProdutos((prev) => [...prev, mapProdutoRow(data)]);
   };
 
-  const adicionarRota = (nomeRota: string, entregador: string, diaSemana: Rota["diaSemana"], dataSaida: string, itens: { produtoId: string; quantidade: number }[]) => {
-    const nova: Rota = {
-      id: `ROTA-00${rotas.length + 1}`,
-      nomeRota,
-      entregador,
-      diaSemana,
-      dataSaida,
-      statusEntrega: "Em Rota",
-      itens: itens.map((i) => ({ ...i, quantidadeRetornada: 0 })),
+  const editarProduto = async (id: string, dados: ProdutoInput) => {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase
+      .from("produtos")
+      .update({
+        nome: dados.nome.trim(),
+        gramatura: dados.gramatura.trim(),
+        tipo_unidade: dados.tipoUnidade,
+        unidades_por_fardo: dados.unidadesPorFardo,
+        preco_unitario: dados.precoUnitario,
+      })
+      .eq("id", id)
+      .select("id, nome, gramatura, tipo_unidade, unidades_por_fardo, preco_unitario")
+      .single();
+
+    if (error) throw new Error("Não foi possível atualizar o produto.");
+    const atualizado = mapProdutoRow(data);
+    setProdutos((prev) => prev.map((p) => (p.id === id ? atualizado : p)));
+  };
+
+  const excluirProduto = async (id: string) => {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.from("produtos").delete().eq("id", id);
+
+    if (error) {
+      if (error.code === "23503") {
+        throw new Error("Este produto está vinculado a rotas existentes e não pode ser excluído.");
+      }
+      throw new Error("Não foi possível excluir o produto.");
+    }
+    setProdutos((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  // --- ROTAS CRUD ---
+  const adicionarRota = async (
+    nomeRota: string,
+    entregador: string,
+    diaSemana: Rota["diaSemana"],
+    dataSaida: string,
+    itens: { produtoId: string; quantidade: number }[]
+  ) => {
+    const supabase = createSupabaseBrowserClient();
+    const { data: rotaCriada, error: rotaError } = await supabase
+      .from("rotas")
+      .insert({
+        nome_rota: nomeRota.trim(),
+        entregador: entregador.trim(),
+        dia_semana: diaSemana,
+        data_saida: dataSaida,
+        status_entrega: "Em Rota",
+      })
+      .select("id, codigo, nome_rota, entregador, dia_semana, data_saida, status_entrega, observacao_retorno")
+      .single();
+
+    if (rotaError) throw new Error("Não foi possível lançar a rota.");
+
+    const itensAgrupados = Array.from(
+      itens.reduce((mapa, item) => {
+        mapa.set(item.produtoId, (mapa.get(item.produtoId) ?? 0) + item.quantidade);
+        return mapa;
+      }, new Map<string, number>())
+    ).map(([produtoId, quantidade]) => ({
+      rota_id: rotaCriada.id,
+      produto_id: produtoId,
+      quantidade,
+      quantidade_retornada: 0,
+    }));
+
+    if (itensAgrupados.length > 0) {
+      const { error: itensError } = await supabase.from("rota_itens").insert(itensAgrupados);
+      if (itensError) {
+        await supabase.from("rotas").delete().eq("id", rotaCriada.id);
+        throw new Error("Não foi possível salvar os itens da rota.");
+      }
+    }
+
+    const novaRota: Rota = {
+      id: rotaCriada.id,
+      codigo: rotaCriada.codigo,
+      nomeRota: rotaCriada.nome_rota,
+      entregador: rotaCriada.entregador,
+      diaSemana: rotaCriada.dia_semana as Rota["diaSemana"],
+      dataSaida: rotaCriada.data_saida,
+      statusEntrega: rotaCriada.status_entrega as Rota["statusEntrega"],
+      observacaoRetorno: rotaCriada.observacao_retorno ?? undefined,
+      itens: itensAgrupados.map((i) => ({
+        produtoId: i.produto_id,
+        quantidade: i.quantidade,
+        quantidadeRetornada: 0,
+      })),
     };
-    setRotas((prev) => [nova, ...prev]);
+    setRotas((prev) => [novaRota, ...prev]);
   };
 
-  const registrarFechamentoRota = (rotaId: string, statusEntrega: "Entregue por Inteiro" | "Com Retorno", retornos: { produtoId: string; quantidadeRetornada: number }[], observacaoRetorno: string) => {
+  const editarRota = async (id: string, dados: RotaUpdateInput) => {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase
+      .from("rotas")
+      .update({
+        nome_rota: dados.nomeRota.trim(),
+        entregador: dados.entregador.trim(),
+        dia_semana: dados.diaSemana,
+        data_saida: dados.dataSaida,
+      })
+      .eq("id", id)
+      .select("id, codigo, nome_rota, entregador, dia_semana, data_saida, status_entrega, observacao_retorno")
+      .single();
+
+    if (error) throw new Error("Não foi possível atualizar os dados da rota.");
+
+    setRotas((prev) =>
+      prev.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              codigo: data.codigo,
+              nomeRota: data.nome_rota,
+              entregador: data.entregador,
+              diaSemana: data.dia_semana as Rota["diaSemana"],
+              dataSaida: data.data_saida,
+            }
+          : r
+      )
+    );
+  };
+
+  const excluirRota = async (id: string) => {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.from("rotas").delete().eq("id", id);
+    if (error) throw new Error("Não foi possível excluir a rota.");
+    setRotas((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  const registrarFechamentoRota = async (
+    rotaId: string,
+    statusEntrega: "Entregue por Inteiro" | "Com Retorno",
+    retornos: { produtoId: string; quantidadeRetornada: number }[],
+    observacaoRetorno: string
+  ) => {
+    const supabase = createSupabaseBrowserClient();
+
+    const { error: rotaError } = await supabase
+      .from("rotas")
+      .update({
+        status_entrega: statusEntrega,
+        observacao_retorno: observacaoRetorno.trim() || null,
+      })
+      .eq("id", rotaId);
+
+    if (rotaError) throw new Error("Não foi possível registrar o fechamento da rota.");
+
+    const rotaAtual = rotas.find((r) => r.id === rotaId);
+    if (rotaAtual) {
+      const updates = rotaAtual.itens.map((item) => {
+        const ret = retornos.find((r) => r.produtoId === item.produtoId);
+        const qtdRet =
+          statusEntrega === "Entregue por Inteiro"
+            ? 0
+            : Math.min(Math.max(ret?.quantidadeRetornada ?? 0, 0), item.quantidade);
+
+        return supabase
+          .from("rota_itens")
+          .update({ quantidade_retornada: qtdRet })
+          .eq("rota_id", rotaId)
+          .eq("produto_id", item.produtoId);
+      });
+
+      const results = await Promise.all(updates);
+      const failed = results.find((res) => res.error);
+      if (failed?.error) throw new Error("Não foi possível atualizar as devoluções dos itens.");
+    }
+
     setRotas((prev) =>
       prev.map((rota) => {
         if (rota.id !== rotaId) return rota;
@@ -184,7 +511,10 @@ export function SistemaProvider({ children }: { children: React.ReactNode }) {
             const ret = retornos.find((r) => r.produtoId === item.produtoId);
             return {
               ...item,
-              quantidadeRetornada: statusEntrega === "Entregue por Inteiro" ? 0 : ret ? ret.quantidadeRetornada : 0,
+              quantidadeRetornada:
+                statusEntrega === "Entregue por Inteiro"
+                  ? 0
+                  : Math.min(Math.max(ret?.quantidadeRetornada ?? 0, 0), item.quantidade),
             };
           }),
         };
@@ -192,8 +522,77 @@ export function SistemaProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  // --- FUNCIONÁRIOS CRUD ---
+  const adicionarFuncionario = async (dados: FuncionarioInput) => {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase
+      .from("funcionarios")
+      .insert({
+        nome: dados.nome.trim(),
+        cargo: dados.cargo.trim(),
+        departamento: dados.departamento.trim(),
+        funcao_principal: dados.funcaoPrincipal.trim(),
+        contato: dados.contato.trim(),
+      })
+      .select("id, nome, cargo, departamento, funcao_principal, contato")
+      .single();
+
+    if (error) throw new Error("Não foi possível cadastrar o colaborador.");
+    setFuncionarios((prev) => [...prev, mapFuncionarioRow(data)]);
+  };
+
+  const editarFuncionario = async (id: string, dados: FuncionarioInput) => {
+    const supabase = createSupabaseBrowserClient();
+    const { data, error } = await supabase
+      .from("funcionarios")
+      .update({
+        nome: dados.nome.trim(),
+        cargo: dados.cargo.trim(),
+        departamento: dados.departamento.trim(),
+        funcao_principal: dados.funcaoPrincipal.trim(),
+        contato: dados.contato.trim(),
+      })
+      .eq("id", id)
+      .select("id, nome, cargo, departamento, funcao_principal, contato")
+      .single();
+
+    if (error) throw new Error("Não foi possível atualizar o colaborador.");
+    const atualizado = mapFuncionarioRow(data);
+    setFuncionarios((prev) => prev.map((f) => (f.id === id ? atualizado : f)));
+  };
+
+  const excluirFuncionario = async (id: string) => {
+    const supabase = createSupabaseBrowserClient();
+    const { error } = await supabase.from("funcionarios").delete().eq("id", id);
+    if (error) throw new Error("Não foi possível excluir o colaborador.");
+    setFuncionarios((prev) => prev.filter((f) => f.id !== id));
+  };
+
   return (
-    <SistemaContext.Provider value={{ usuario, atualizarUsuario, limparUsuario: () => setUsuario(null), produtos, setProdutos, adicionarProduto, rotas, adicionarRota, registrarFechamentoRota, funcionarios }}>
+    <SistemaContext.Provider
+      value={{
+        usuario,
+        carregandoDados,
+        erroDados,
+        recarregarDados,
+        atualizarUsuario,
+        limparUsuario,
+        produtos,
+        setProdutos,
+        adicionarProduto,
+        editarProduto,
+        excluirProduto,
+        rotas,
+        adicionarRota,
+        editarRota,
+        excluirRota,
+        registrarFechamentoRota,
+        funcionarios,
+        adicionarFuncionario,
+        editarFuncionario,
+        excluirFuncionario,
+      }}
+    >
       {children}
     </SistemaContext.Provider>
   );

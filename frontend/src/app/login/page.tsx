@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useSistema } from "@/context/SistemaContext";
 import { useRouter } from "next/navigation";
@@ -154,7 +154,7 @@ export default function Login() {
 
         {/* Rodapé Institucional */}
         <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-6 text-xs text-[#9E8B7A]">
-          <span>© {new Date().getFullYear()} Biscoitos Rodrigo</span>
+          <span>© 2026 Biscoitos Rodrigo</span>
           <span>Sistema Interno de Logística</span>
         </div>
       </div>
